@@ -37,6 +37,21 @@ configurations {
     }
 }
 
+// Append "-dirty" to the version name when building from a working tree that has uncommitted
+// changes to tracked files, mirroring Slide's androidGitVersion behaviour. This marks builds
+// that don't correspond to a clean commit. Untracked files are ignored (matching the plugin
+// default) so stray local files don't flag an otherwise-clean build.
+def gitVersionSuffix = {
+    try {
+        def status = providers.exec {
+            commandLine 'git', 'status', '--porcelain', '--untracked-files=no'
+        }.standardOutput.asText.get().trim()
+        return status.isEmpty() ? "" : "-dirty"
+    } catch (Exception ignored) {
+        return ""
+    }
+}
+
 android {
     def keystorePropertiesFile = rootProject.file("keystore.properties")
 
@@ -87,6 +102,17 @@ android {
         // not be R.string.default_client_id, or the API Keys dialog leaves its OK button disabled
         // and APIKeysTest cannot save anything. The old 'test_reddit_client_id_default' was 29.
         testInstrumentationRunnerArguments.put("REDDIT_CLIENT_ID", testProperties['REDDIT_CLIENT_ID'] ?: 'TestClientId0000000000')
+
+        // Continuum: each GitHub Actions run gets a higher versionCode so it installs as an
+        // update, and appends the run number to upstream's versionName. The 225 offset must never
+        // decrease. Kept apart from upstream's version lines so their bumps rebase without conflicts.
+        def buildNumber = project.findProperty("buildNumber") ?: System.getenv("GITHUB_RUN_NUMBER")
+        if (buildNumber != null && !buildNumber.toString().isEmpty()) {
+            versionCode = 225 + Integer.parseInt(buildNumber.toString())
+            versionName = "${versionName}.${buildNumber}"
+        } else {
+            versionName = versionName + gitVersionSuffix()
+        }
     }
 
     buildFeatures {
